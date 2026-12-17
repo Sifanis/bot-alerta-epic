@@ -1,63 +1,31 @@
-import json, os, urllib.request
-from datetime import datetime, timezone
+name: Aviso juegos gratis Epic
 
-API = ("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions"
-       "?locale=es-ES&country=CL&allowCountries=CL")
-ESTADO = "avisados.json"  # recuerda lo ya avisado para no repetir
+on:
+  schedule:
+    # Hora UTC. 16:10 UTC = 13:10 en Chile (verano). Los otros dos son respaldo.
+    - cron: "10 16,17,20 * * *"
+  workflow_dispatch: # botón para probarlo a mano
 
+permissions:
+  contents: write
 
-def pedir(url, data=None):
-    req = urllib.request.Request(url, data=data, headers={
-        "User-Agent": "aviso-epic/1.0", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read()
-
-
-def fecha(s):
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-
-def gratis_ahora(juegos, ahora):
-    for j in juegos:
-        for grupo in (j.get("promotions") or {}).get("promotionalOffers") or []:
-            for o in grupo["promotionalOffers"]:
-                activa = fecha(o["startDate"]) <= ahora < fecha(o["endDate"])
-                # discountPercentage 0 = se paga 0% del precio
-                if activa and o["discountSetting"]["discountPercentage"] == 0:
-                    yield j, fecha(o["endDate"])
-
-
-def link(j):
-    mapeos = (j.get("catalogNs") or {}).get("mappings") or j.get("offerMappings") or []
-    slug = mapeos[0]["pageSlug"] if mapeos else j.get("productSlug")
-    if not slug:
-        return "https://store.epicgames.com/es-ES/free-games"
-    return f"https://store.epicgames.com/es-ES/p/{slug.removesuffix('/home')}"
-
-
-def main():
-    webhook = os.environ["DISCORD_WEBHOOK"]
-    usuario = os.environ.get("DISCORD_USER_ID", "")
-    juegos = json.loads(pedir(API))["data"]["Catalog"]["searchStore"]["elements"]
-    try:
-        with open(ESTADO) as f:
-            avisados = json.load(f)
-    except FileNotFoundError:
-        avisados = []
-
-    for j, fin in gratis_ahora(juegos, datetime.now(timezone.utc)):
-        clave = f"{j['id']}|{fin.isoformat()}"
-        if clave in avisados:
-            continue
-        mencion = f"<@{usuario}> " if usuario else ""
-        texto = (f"{mencion}🎮 **{j['title']}** está gratis en Epic.\n"
-                 f"Reclámalo antes del <t:{int(fin.timestamp())}:f>\n{link(j)}")
-        pedir(webhook, json.dumps({"content": texto}).encode())
-        avisados.append(clave)
-        with open(ESTADO, "w") as f:
-            json.dump(avisados[-100:], f)
-        print("Avisado:", j["title"])
-
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 epic.py
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
+      - name: Guardar lo avisado
+        if: always()
+        run: |
+          test -f avisados.json || exit 0
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add avisados.json
+          git diff --cached --quiet || (git commit -m "actualiza avisados" && git push)
 
 if __name__ == "__main__":
     main()
