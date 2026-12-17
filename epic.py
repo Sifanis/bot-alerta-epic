@@ -49,7 +49,7 @@ def main():
         clave = f"{j['id']}|{fin.isoformat()}"
         if clave in avisados:
             continue
-        mencion = f"<@{usuario}> " if usuario else ""
+        mencion = "@everyone"
         texto = (f"{mencion}🎮 **{j['title']}** está gratis en Epic.\n"
                  f"Reclámalo antes del <t:{int(fin.timestamp())}:f>\n{link(j)}")
         pedir(webhook, json.dumps({"content": texto}).encode())
